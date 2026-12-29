@@ -4,7 +4,8 @@ It reads English patterns only, so the owner still has to read every draft befor
 import re
 import unicodedata
 
-from . import strategy
+from . import classifier, strategy
+from .fmt import dshort
 
 MAX_CHARS = 600
 
@@ -31,8 +32,25 @@ def _normalise(text):
     return re.sub(r"\s+", " ", text).strip()
 
 
-def check(case, text):
-    """Return the list of reasons this text must not be sent. An empty list means no known problem was found."""
+_ANY = object()
+
+
+def _retry_promise(case, flat, retry_at):
+    """A promise to retry has to match what will really happen."""
+    if retry_at is _ANY or case["failure_type"] != classifier.INSUFFICIENT_FUNDS:
+        return []
+    if retry_at is None:
+        return ["Promises an automatic retry, but none is planned"] if re.search(
+            r"\bwe('ll| will) (try|retry|charge|attempt)", flat) else []
+    said = re.findall(r"\b(?:try|retry|charge|attempt)\b[^.]*?\bon (\d{1,2} [a-z]{3})", flat)
+    want = dshort(retry_at)
+    return [f"Gives a different retry date; the next permitted retry is {want}. Regenerate the draft"] \
+        if any(d != want.lower() for d in said) else []
+
+
+def check(case, text, retry_at=_ANY):
+    """Return the list of reasons this text must not be sent. An empty list means no known problem was found.
+    `retry_at` is the planned retry time, or None when no automatic retry will run."""
     text = (text or "").strip()
     flat, reasons = _normalise(text), []
     if not text:
@@ -56,4 +74,4 @@ def check(case, text):
         m = re.search(pattern, flat)
         if m:
             reasons.append(f"{reason}: “{m.group(0)}”")
-    return reasons
+    return reasons + _retry_promise(case, flat, retry_at)

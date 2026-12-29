@@ -3,7 +3,7 @@ import os
 from datetime import date, timedelta
 
 from . import classifier as C
-from .fmt import dshort, months, pd
+from .fmt import dshort, months, pd, pdt, tshort
 
 STOP_LINE = "Reply STOP to stop all reminders."
 REASON = {
@@ -25,30 +25,44 @@ def _first_of_next_month(d):
     return date(d.year + (d.month == 12), d.month % 12 + 1, 1)
 
 
-def plan(case):
-    """Strategy for a classified case: name, reason, 3-row plan, action and retry time."""
+DEFAULT = object()
+
+
+def _retry_step(when):
+    if when is None:
+        return "Automatic retry", "None: the customer turned off automatic debits for this payment"
+    return f"{dshort(when)}, {tshort(pdt(when)).replace(':00', '')}", None
+
+
+def plan(case, retry_at=DEFAULT):
+    """Strategy for a classified case: name, reason, 3-row plan, action and retry time.
+    `retry_at` replaces the ideal low-balance retry time with the permitted one, or None for no automatic retry."""
     t, tier, ten = case["failure_type"], case["tier"], case["tenure"]
     fd = pd(case["fail_at"])
     au = dshort(case["access_until"])
     who = f"{ten}-month {tier}"
     if t == C.INSUFFICIENT_FUNDS and tier == "Premium" and ten >= 6:
-        r = _first_of_next_month(fd)
+        at = f"{_first_of_next_month(fd)} 10:00:00" if retry_at is DEFAULT else retry_at
+        label, no_retry = _retry_step(at)
         return dict(
             name="Reassure, then retry on salary day", action="message", max_messages=2,
             reason=f"{who} subscriber, {case['on_time']} past payments on time. A low balance is likely temporary.",
-            retry_at=f"{r} 10:00:00",
+            retry_at=at,
             steps=[("Today", "Send one reassuring WhatsApp message"),
-                   (f"{dshort(r)}, 10 AM", "Retry the charge once, after salary day"),
-                   ("If it fails", f"One reminder on {dshort(r + timedelta(days=1))}, then escalate before access ends on {au}")])
+                   (label, no_retry or "Retry the charge once, after salary day"),
+                   ("If it fails" if at else "If not paid",
+                    f"One reminder on {dshort(pd(at) + timedelta(days=1))}, then escalate before access ends on {au}" if at
+                    else f"Escalate to the owner before access ends on {au}")])
     if t == C.INSUFFICIENT_FUNDS:
-        r = fd + timedelta(days=3)
+        at = f"{fd + timedelta(days=3)} 10:00:00" if retry_at is DEFAULT else retry_at
+        label, no_retry = _retry_step(at)
         return dict(
             name="Gentle reminder, retry in 3 days", action="message", max_messages=1,
             reason=f"{who} subscriber. A low balance usually clears within days.",
-            retry_at=f"{r} 10:00:00",
+            retry_at=at,
             steps=[("Today", "Send one short, polite WhatsApp message"),
-                   (f"{dshort(r)}, 10 AM", "Retry the charge once"),
-                   ("If it fails", f"Escalate to the owner before access ends on {au}")])
+                   (label, no_retry or "Retry the charge once"),
+                   ("If it fails" if at else "If not paid", f"Escalate to the owner before access ends on {au}")])
     if t == C.EXPIRED_CARD:
         new = tier == "Basic" and ten <= 3
         return dict(
@@ -70,8 +84,8 @@ def plan(case):
         return dict(
             name="Silent retry, no message", action="silent_retry", max_messages=0, retry_at=None,
             reason="Bank timeouts are usually temporary, so the customer isn't contacted at all.",
-            steps=[("Today", "No message sent"), ("In 2 hours", "Retry the charge automatically"),
-                   ("If it fails", "Retry up to 4 times in total, then escalate")])
+            steps=[("Today", "No message sent"), ("After 2 hours", "Retry the charge at the next permitted time"),
+                   ("If it fails", "Retry again within the limit for the payment method, then escalate")])
     return dict(
         name="Escalate to a human, no contact", action="escalate", max_messages=0, retry_at=None,
         reason="A fraud hold is never retried automatically and the customer is not contacted.",
@@ -113,16 +127,16 @@ def _ask_claude(case, p):
     return resp.content[0].text.strip()
 
 
-def generate_message(case):
+def generate_message(case, p=None):
     """Return (text, source) where source is 'claude' or 'template'. Never raises."""
     from . import message_check  # imported here because the checker needs link() and STOP_LINE
-    p = plan(case)
+    p = p or plan(case)
     if p["action"] != "message":
         return None, None
     if os.environ.get("ANTHROPIC_API_KEY"):
         try:
             text = _ask_claude(case, p)
-            if not message_check.check(case, text):
+            if not message_check.check(case, text, p["retry_at"]):
                 return text, "claude"
         except Exception:
             pass

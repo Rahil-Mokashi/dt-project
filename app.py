@@ -5,8 +5,9 @@ from urllib.parse import urlsplit
 
 from flask import Flask, Response, abort, flash, g, redirect, render_template, request, url_for
 
-from recoveriq import audit, classifier, compliance, db, export, message_check, strategy, workflow
+from recoveriq import audit, classifier, compliance, db, export, mandate, message_check, strategy, workflow
 from recoveriq.fmt import dshort, dtfull, inr, months, pd, pdt, tshort
+from recoveriq.rulebook import OPEN_QUESTIONS, RULES
 
 PAGE = 10
 TIERS = ["Basic", "Premium"]
@@ -75,7 +76,7 @@ def create_app(db_path=None):
     def inject():
         c = conn()
         now = db.now(c)
-        return {"clock": db.get_clock(c), "in_hours": compliance.in_hours(now),
+        return {"clock": db.get_clock(c), "today": now, "in_hours": compliance.in_hours(now),
                 "ep": request.endpoint or ""}
 
     def case_or_404(code):
@@ -101,10 +102,11 @@ def create_app(db_path=None):
                 and (not args["status"] or r["status"] == args["status"])
                 and (not args["tier"] or r["tier"] == args["tier"])]
         rows.sort(key=workflow.priority)
-        for r in rows:
-            r["next"] = workflow.next_step(r)
         pages = max(1, -(-len(rows) // PAGE))
         page = min(max(request.args.get("page", 1, type=int), 1), pages)
+        off = mandate.all_off(c)
+        for r in rows[(page - 1) * PAGE:page * PAGE]:
+            r["next"] = workflow.next_step(dict(r, next_retry_at=workflow.upcoming_debit(c, r)), off.get(r["id"]))
         qs = {k: v for k, v in args.items() if v}
         return render_template("dashboard.html", s=workflow.stats(c), rows=rows[(page - 1) * PAGE:page * PAGE],
                                total=len(rows), page=page, pages=pages, args=args, qs=qs,
@@ -116,6 +118,13 @@ def create_app(db_path=None):
             db.set_clock(conn(), request.form["time"])
         except ValueError:
             flash("Enter the demo clock as HH:MM.")
+        workflow.tick(conn())
+        return redirect(local_path(request.referrer, request.host) or url_for("dashboard"))
+
+    @app.post("/next-day")
+    def next_day():
+        workflow.next_day(conn())
+        flash(f"Demo calendar moved to {dshort(db.now(conn()).date())}. Contacts today start again at 0.")
         return redirect(local_path(request.referrer, request.host) or url_for("dashboard"))
 
     @app.post("/run-cycle")
@@ -141,7 +150,9 @@ def create_app(db_path=None):
         now = db.now(c)
         gate = compliance.check(case, now, "message")
         cls = classifier.classify(case["decline_code"]) if case["failure_type"] else None
-        plan = strategy.plan(case) if case["failure_type"] else None
+        plan = workflow.plan_for(c, case) if case["failure_type"] else None
+        mand, note = mandate.get(c, case["id"]), mandate.notice(c, case["id"])
+        debit_at = workflow.upcoming_debit(c, case)
         st = case["status"]
         cur = STEPS.index(st) if st in STEPS else 3
         chain = [{"name": n, "state": "done" if i < cur else "now" if i == cur else "todo"}
@@ -158,7 +169,8 @@ def create_app(db_path=None):
             "case.html", c=case, gate=gate, cls=cls, plan=plan, chain=chain, can_send=can_send,
             now=now, gate_id=gate_log["id"] if gate_log else "—", history=audit.for_case(c, case["id"], 6),
             since=f"{['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][m - 1]} {y}",
-            code=int(case["id"][3:]), link=strategy.link(case), next=workflow.next_step(case),
+            code=int(case["id"][3:]), link=strategy.link(case), next=workflow.next_step(dict(case, next_retry_at=debit_at), mandate.off(mand)),
+            mandate=mand, notice=note, mcheck=mandate.check(mand, note, case, now), debit_at=debit_at,
             editing=editing, draft=draft if draft is not None else case["message"], problems=problems,
             max_chars=message_check.MAX_CHARS)
 
@@ -231,7 +243,7 @@ def create_app(db_path=None):
 
     @app.route("/rules")
     def rules():
-        return render_template("rules.html", checks=compliance.check(
+        return render_template("rules.html", rules=RULES, questions=OPEN_QUESTIONS, checks=compliance.check(
             {"contacts": 0, "pause_until": None, "consent_withdrawn_at": None, "opt_in": 1, "dnd": 0,
              "hard_stop": 0, "retries": 0}, db.now(conn()))["checks"])
 
@@ -246,10 +258,15 @@ def create_app(db_path=None):
         last_msg = c.execute("SELECT ts FROM audit WHERE case_id=? AND event='MSG_SENT' ORDER BY n DESC LIMIT 1",
                              (case["id"],)).fetchone()
         plan = strategy.plan(dict(case, failure_type=t))
-        retry = case["next_retry_at"] or plan["retry_at"]
-        if t == classifier.BANK_TIMEOUT and case["next_retry_at"]:
-            retry_text = f"We'll retry quietly at {tshort(pdt(case['next_retry_at']))}."
-        elif retry and t == classifier.INSUFFICIENT_FUNDS:
+        m, note = mandate.get(c, case["id"]), mandate.notice(c, case["id"])
+        retry, off = workflow.upcoming_debit(c, case), mandate.off(m)
+        if st == "RECOVERED":
+            retry_text = "Done"
+        elif off:
+            retry_text = "You turned off automatic debits. Pay now still works."
+        elif t == classifier.BANK_TIMEOUT and retry:
+            retry_text = f"We'll retry quietly on {dshort(retry)}, {tshort(pdt(retry))}."
+        elif retry:
             retry_text = f"We'll try once on {dshort(retry)}, {tshort(pdt(retry))}" + (
                 ", after salary day" if plan["name"].startswith("Reassure") else "")
         elif t in (classifier.EXPIRED_CARD, classifier.INVALID_ACCOUNT):
@@ -271,7 +288,8 @@ def create_app(db_path=None):
             "paytrack_stop.html" if st == "HARD_STOP" else "paytrack.html", c=case, why=classifier.WHY_CUSTOMER[t],
             steps=steps, cur=cur, sent=sent, more=max(total_msgs - sent, 0), code=int(case["id"][3:]),
             paused=case["pause_until"] and db.now(conn()).date() < pd(case["pause_until"]),
-            can_act=st in ("ANALYSED", "ACTION_TAKEN", "ESCALATED"), first=strategy.first_name(case), methods=DEMO_METHODS)
+            can_act=st in ("ANALYSED", "ACTION_TAKEN", "ESCALATED"), first=strategy.first_name(case), methods=DEMO_METHODS,
+            mandate=m, notice=note, off=off, debit_at=retry, merchant=mandate.MERCHANT)
 
     def pt_act(code, fn, ok_msg):
         case = case_or_404(code)
@@ -291,7 +309,23 @@ def create_app(db_path=None):
         if request.form.get("method") not in DEMO_METHODS:
             flash("Choose one of the demo payment methods.")
             return redirect(url_for("paytrack", code=int(case_or_404(code)["id"][3:])))
-        return pt_act(code, lambda i: workflow.update_method(conn(), i), "New payment method saved (simulated).")
+        return pt_act(code, lambda i: workflow.update_method(conn(), i, request.form["method"].upper()), "New payment method saved (simulated).")
+
+    AFA = {"skip-debit": (workflow.skip_debit, "This debit is skipped. Your mandate stays active."),
+           "cancel-mandate": (workflow.cancel_mandate, "Mandate cancelled. We won't debit you automatically again.")}
+
+    @app.get("/t/<code>/<any('skip-debit', 'cancel-mandate'):action>")
+    def pt_confirm(code, action):
+        c, case = conn(), case_or_404(code)
+        return render_template("paytrack_confirm.html", c=case, action=action, code=int(case["id"][3:]),
+                               mandate=mandate.get(c, case["id"]), debit_at=workflow.upcoming_debit(c, case))
+
+    @app.post("/t/<code>/<any('skip-debit', 'cancel-mandate'):action>")
+    def pt_confirmed(code, action):
+        if request.form.get("afa") != "simulated":
+            return redirect(url_for("pt_confirm", code=code, action=action))
+        fn, ok = AFA[action]
+        return pt_act(code, lambda i: fn(conn(), i), ok)
 
     @app.post("/t/<code>/pause")
     def pt_pause(code):

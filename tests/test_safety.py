@@ -136,4 +136,4 @@ def test_labels_are_honest(client):
 def test_cycle_after_hours_reports_deferred_not_run(conn):
     db.set_clock(conn, "21:00")
     r = workflow.run_cycle(conn)
-    assert (r["retried"], r["deferred"], r["blocked"]) == (0, 6, 0)
+    assert (r["retried"], r["deferred"], r["blocked"]) == (0, 7, 0)  # 6 bank timeouts and 1 overdue low-balance retry (SP-3806)

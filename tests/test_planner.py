@@ -7,7 +7,7 @@ from recoveriq.rulebook import BANK, CARD, CURRENT, RULES, UPI
 
 
 def at(s):
-    return datetime.strptime(s, "%d %H:%M").replace(year=2026, month=10)
+    return datetime.strptime("2026-10-" + s, "%Y-%m-%d %H:%M")
 
 
 def test_upi_slots_are_hours_minus_peak_windows():

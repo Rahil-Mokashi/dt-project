@@ -1,7 +1,6 @@
 """CSV and PDF exports of the audit trail. Both take the same filters as the Audit screen."""
 import csv
 import io
-from datetime import datetime
 
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4, landscape
@@ -9,7 +8,7 @@ from reportlab.lib.styles import getSampleStyleSheet
 from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 from xml.sax.saxutils import escape
 
-from . import audit
+from . import audit, db
 from .fmt import inr
 
 HEAD = ["Entry", "Time (IST)", "Case", "Customer", "Event", "Compliance", "By", "Detail", "Amount"]
@@ -48,7 +47,7 @@ def pdf_bytes(conn, filters):
     doc.build([
         Paragraph("RecoverIQ Nexus: compliance report", st["Title"]),
         Paragraph(f"StudyPro workspace · synthetic demo data · period {lo} to {hi} · "
-                  f"{len(rows)} entries · generated {datetime(2026, 10, 29).strftime('%d %b %Y')} (demo date)", st["BodyText"]),
+                  f"{len(rows)} entries · generated {db.now(conn).strftime('%d %b %Y')} (demo date)", st["BodyText"]),
         Spacer(1, 6),
         Paragraph(f"Cases logged: {s['cases']} · Actions blocked: {s['blocked']} · Hard stops: {s['hard_stops']} · "
                   f"Contacts outside rules: {s['outside']} · Recovered: {escape(inr(s['recovered']))}", st["BodyText"]),

@@ -83,6 +83,17 @@
     </section>
 
     <section class="card">
+      <div class="card-head"><h2>Mandate check</h2>
+        <span class="pill {{ 'ok' if mcheck.ok else 'warn' }}">{{ 'PASS' if mcheck.ok else 'NOT YET' if mcheck.route == 'defer' else 'BLOCKED' }}</span></div>
+      <p class="muted sm">Runs before automatic retries only. {{ mandate.rail }} · <span class="mono">{{ mandate.ref }}</span></p>
+      <ul class="gate">{% for k in mcheck.checks %}
+        <li class="{{ 'ok' if k.ok else 'bad' }}"><span class="gi">{{ icon('check' if k.ok else 'x', 16) }}</span>
+          <div><strong>{{ k.name }}</strong><div class="muted sm">{{ k.rule }}</div></div><span class="mono">{{ k.value }}</span></li>{% endfor %}
+      </ul>
+      <p class="muted sm">One notice covering every same-amount retry is a project assumption that needs legal review.</p>
+    </section>
+
+    <section class="card">
       <h2>Customer</h2>
       <dl class="dl">
         <dt>Plan</dt><dd>{{ c.tier }} · {{ c.amount|inr }}/month</dd>

@@ -3,7 +3,8 @@ from . import db
 from .fmt import pdt
 
 EVENTS = ["FAILED", "CLASSIFIED", "STRATEGY", "GATE_CHECK", "MSG_SENT", "BLOCKED", "DEFERRED",
-          "ESCALATED", "HARD_STOP", "RECOVERED", "RETRY_SCHEDULED", "PAUSED"]
+          "ESCALATED", "HARD_STOP", "RECOVERED", "RETRY_SCHEDULED", "RETRY_RUN", "PAUSED",
+          "DEBIT_SKIPPED", "MANDATE_CANCELLED", "MANDATE_CREATED", "NOTICE_SENT"]
 
 
 def log(conn, case_id, customer, event, result, actor, detail, amount=None,

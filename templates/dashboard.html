@@ -6,11 +6,12 @@
   <div><small class="eyebrow">October billing cycle</small><h1>Revenue at risk</h1></div>
   <div class="head-tools">
     <form class="clock" method="post" action="{{ url_for('set_clock') }}">
-      {{ icon('clock') }}<label for="clk">Demo clock</label>
+      {{ icon('clock') }}<label for="clk">Demo clock, {{ today|dshort }}</label>
       <input id="clk" type="time" name="time" value="{{ clock }}" required>
       <button class="btn btn-outline" type="submit">Set</button>
       <span class="pill {{ 'ok' if in_hours else 'warn' }}">{{ 'Within 9 AM–8 PM' if in_hours else 'Outside contact hours' }}</span>
     </form>
+    <form method="post" action="{{ url_for('next_day') }}"><button class="btn btn-outline" type="submit">Next day</button></form>
     <form method="post" action="{{ url_for('run_cycle') }}"><button class="btn btn-primary" type="submit">{{ icon('play') }} Run recovery cycle</button></form>
   </div>
 </header>
