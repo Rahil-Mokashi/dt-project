@@ -1,0 +1,40 @@
+{% extends 'base.html' %}
+{% from '_macros.html' import icon %}
+{% from '_charts.html' import rail, legend %}
+{% block title %}Rulebook replay{% endblock %}
+{% block content %}
+<header class="page-head"><div><small class="eyebrow">Read-only</small><h1>Rulebook replay</h1>
+<p class="sub">Pick two rulebooks and see which recorded sends and retries they would treat differently. Nothing is changed or sent.</p></div></header>
+<form class="card pick" method="get" action="{{ url_for('replay_page') }}">
+  <label>Compare<select name="a">{% for k, b in books.items() %}<option value="{{ k }}" {{ 'selected' if k == r.a.key }}>{{ b.name }}</option>{% endfor %}</select></label>
+  <label>With<select name="b">{% for k, b in books.items() %}<option value="{{ k }}" {{ 'selected' if k == r.b.key }}>{{ b.name }}</option>{% endfor %}</select></label>
+  <button class="btn btn-primary" type="submit">Replay</button>
+</form>
+<section class="books" aria-label="The two rulebooks">
+  {% for b in (r.a, r.b) %}<div class="card">
+    <h2>{{ b.name }}</h2><p class="muted">{{ b.note }}</p>
+    {% for method in ('UPI', 'CARD') %}<h3>{{ 'UPI' if method == 'UPI' else 'Card' }} retries: {{ slots[b.key][method] }}</h3>
+    {{ rail(rails[b.key][method], '', b.name ~ ', ' ~ method ~ ': retries may run ' ~ slots[b.key][method], marks=false) }}{% endfor %}
+    <p class="sm muted">Notice: {{ 'a new one for every retry' if b.fresh_notice else 'the original one covers same-amount retries' }}, at least {{ b.notice_hours }} hours before.</p>
+  </div>{% endfor %}
+</section>
+{{ legend(true) }}
+<section class="card">
+  <div class="card-head"><h2>What would change</h2></div>
+  <ul class="score">
+    <li><b>{{ r.changed }}</b> changed</li><li><b>{{ r.moved }}</b> moved</li><li><b>{{ r.blocked }}</b> blocked</li>
+    <li><b>{{ r.unknown }}</b> not enough data</li><li><b>{{ r.unchanged }}</b> unchanged, not listed</li>
+  </ul>
+  {% if r.rows %}
+  <div class="scroll"><table class="cards replay">
+    <thead><tr><th>Case</th><th>Action</th><th>Recorded</th><th>{{ r.a.name }}</th><th>{{ r.b.name }}</th><th>Result</th><th>Rule</th></tr></thead>
+    <tbody>{% for x in r.rows %}<tr>
+      <td class="lead"><div><a class="link mono" href="{{ url_for('case_page', cid=x.case_id) }}">{{ x.case_id }}</a><div class="muted sm">{{ x.customer }}</div></div></td>
+      <td data-l="Action">{{ x.kind }}</td><td data-l="Recorded">{{ x.recorded }}</td><td data-l="{{ r.a.name }}">{{ x.a }}</td><td data-l="{{ r.b.name }}">{{ x.b }}</td>
+      <td data-l="Result"><span class="res res-{{ x.result }}">{{ icon({'moved': 'clock', 'blocked': 'x', 'allowed': 'check', 'unknown': 'alert'}[x.result], 15) }} {{ 'Not enough data' if x.result == 'unknown' else x.result|capitalize }}</span></td>
+      <td data-l="Rule">{{ x.rule }}</td></tr>{% endfor %}</tbody>
+  </table></div>
+  {% else %}<p>{{ 'You picked the same rulebook twice, so nothing changes.' if r.a == r.b else 'These rulebooks treat every recorded action the same.' }}</p>{% endif %}
+  <p class="muted sm">Times show when each rulebook would first allow the recorded action. For a retry without its own notice, the replay assumes one is sent at the demo clock, {{ r.now.strftime('%H:%M') }} on {{ r.now|dshort }}. Payments and messages are simulated. This does not predict money recovered or tell you what the law requires.</p>
+</section>
+{% endblock %}

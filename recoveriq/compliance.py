@@ -2,10 +2,10 @@
 from datetime import datetime, timedelta
 
 from .fmt import dshort, pd
+from .rulebook import CURRENT
 
-MAX_CONTACTS = 3
-MAX_RETRIES = 4
-OPEN_H, CLOSE_H = 9, 20  # contact window 9:00 AM to 8:00 PM IST
+MAX_CONTACTS = CURRENT.max_contacts
+MAX_RETRIES = CURRENT.max_retries
 
 # failed check -> (audit label, routing action)
 _ROUTE = [
@@ -18,10 +18,14 @@ _ROUTE = [
 ]
 
 
-def next_open(now):
-    """Next 9:00 AM IST at or after `now`."""
-    d = now.date() if now.hour < OPEN_H else now.date() + timedelta(days=1)
-    return datetime(d.year, d.month, d.day, OPEN_H)
+def in_hours(now, rulebook=CURRENT):
+    return rulebook.open_min <= now.hour * 60 + now.minute < rulebook.close_min
+
+
+def next_open(now, rulebook=CURRENT):
+    """Next opening time (9:00 AM IST in the current policy) at or after `now`."""
+    d = now.date() if now.hour * 60 + now.minute < rulebook.open_min else now.date() + timedelta(days=1)
+    return datetime(d.year, d.month, d.day, *divmod(rulebook.open_min, 60))
 
 
 def check(case, now, kind="message"):
@@ -37,12 +41,11 @@ def check(case, now, kind="message"):
         consent_val, consent_ok = "Not recorded", False
     else:
         consent_val, consent_ok = "Valid", True
-    in_hours = OPEN_H <= now.hour < CLOSE_H
     rows = [
         ("contacts", "Contact count", f"Max {MAX_CONTACTS} contacts per customer per day",
          case["contacts"] < MAX_CONTACTS or not msg, f"{case['contacts']} of {MAX_CONTACTS}"),
         ("hours", "Contact hours", "Only 9:00 AM–8:00 PM IST (demo clock)",
-         in_hours, tshort_(now)),
+         in_hours(now), tshort_(now)),
         ("dnd", "DND status", "No WhatsApp/SMS to numbers on DND",
          not case["dnd"] or not msg, "On DND" if case["dnd"] else "Clear"),
         ("consent", "Consent validity", "WhatsApp opt-in recorded and not withdrawn",

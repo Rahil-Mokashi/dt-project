@@ -1,5 +1,6 @@
 {% extends 'base.html' %}
 {% from '_macros.html' import icon, chip, cmp %}
+{% from '_charts.html' import rail, legend %}
 {% block title %}Case {{ c.id }}{% endblock %}
 {% block content %}
 <nav class="crumb" aria-label="Breadcrumb"><a href="{{ url_for('dashboard') }}">Revenue risk</a> / <span>Case {{ c.id }}</span></nav>
@@ -13,9 +14,18 @@
   </div>
 </header>
 
-<ol class="flow" aria-label="Workflow">
-  {% for s in chain %}<li class="{{ s.state }}">{% if s.state == 'done' %}{{ icon('check', 14) }}{% elif s.state == 'now' %}<i class="dot"></i>{% endif %}<span class="mono">{{ s.name }}{% if s.state == 'now' %} · now{% endif %}</span></li>{% endfor %}
+<ol class="path" aria-label="Workflow">
+  {% for s in chain %}<li class="{{ s.state }}" {% if s.state == 'now' %}aria-current="step"{% endif %}><span class="pn">{% if s.state == 'done' %}{{ icon('check', 13) }}{% endif %}</span>{{ s.name }}{% if s.state == 'now' %} · now{% endif %}</li>{% endfor %}
 </ol>
+
+<section class="card" aria-labelledby="time-h">
+  <div class="card-head"><h2 id="time-h">When the next retry can run</h2><span class="pill">{{ 'UPI' if mandate.rail == 'UPI' else 'Card' }}</span></div>
+  <p class="why-time">{{ why_time }}</p>
+  {% set now_l = 'Now ' ~ now.strftime('%I:%M %p').lstrip('0') %}
+  {% set debit_l = ('Retry ' if debit_today else 'Retry on ') ~ (debit_at|dt).replace(debit_at|dshort ~ ', ', '' if debit_today else debit_at|dshort ~ ', ') if debit_at else '' %}
+  {{ rail(rails[0], 'w-only', why_time, now_l, debit_l) }}{{ rail(rails[1], 'n-only', why_time, now_l, debit_l) }}
+  {{ legend(mandate.rail == 'UPI', debit_at) }}
+</section>
 
 <div class="cols">
   <div class="col-main">
@@ -34,7 +44,7 @@
 
     {% if plan %}
     <section class="card">
-      <div class="card-head"><h2>Recommended strategy</h2><span class="muted sm">AI strategy generator · Claude</span></div>
+      <div class="card-head"><h2>Recommended strategy</h2><span class="muted sm">Rule-based strategy</span></div>
       <p class="strategy">{{ plan.name }}</p><p class="muted">{{ plan.reason }}</p>
       <dl class="plan">{% for label, text in plan.steps %}<div><dt class="mono">{{ label }}</dt><dd>{{ text }}</dd></div>{% endfor %}</dl>
     </section>
@@ -45,7 +55,9 @@
       <div class="card-head"><h2>Message draft</h2><span class="pill">WhatsApp · English</span></div>
       {% if editing and c.status == 'ANALYSED' %}
       <form method="post" action="{{ url_for('edit', cid=c.id) }}">
-        <label class="sr" for="msg">Message</label><textarea id="msg" name="message" rows="7">{{ c.message }}</textarea>
+        <label class="sr" for="msg">Message</label><textarea id="msg" name="message" rows="8" aria-describedby="msg-help">{{ draft }}</textarea>
+        {% if problems %}<div class="note" role="alert"><strong>Not saved. Fix this first:</strong><ul class="plain">{% for p in problems %}<li>{{ p }}</li>{% endfor %}</ul></div>{% endif %}
+        <p class="muted sm" id="msg-help">Up to {{ max_chars }} characters. A rule-based check looks for the STOP line, link, amount, threats, false urgency, shaming and promotion. It catches known patterns in English and is not a guarantee.</p>
         <div class="row"><button class="btn btn-primary" type="submit">Save draft</button><a class="btn btn-outline" href="{{ url_for('case_page', cid=c.id) }}">Cancel</a></div>
       </form>
       {% else %}
@@ -66,6 +78,13 @@
     <section class="card"><h2>Message draft</h2><p class="muted">{% if plan %}This strategy sends no message.{% else %}A message is drafted once the case is classified.{% endif %}</p>
       <a class="btn btn-text" href="{{ url_for('paytrack', code=code) }}">{{ icon('eye', 16) }} Preview PayTrack page</a></section>
     {% endif %}
+
+    <section class="card">
+      <div class="card-head"><h2>Case history</h2><a class="link" href="{{ url_for('audit_page', q=c.id) }}">Full audit trail</a></div>
+      <ul class="hist">{% for e in history %}
+        <li><span class="mono muted sm">{{ e.id }} · {{ e.ts|dt }}</span><div><strong class="mono">{{ e.event }}</strong> <span class="muted">{{ e.actor }}</span></div><p class="sm">{{ e.detail }}</p></li>{% endfor %}
+      </ul>
+    </section>
   </div>
 
   <div class="col-side">
@@ -81,6 +100,17 @@
     </section>
 
     <section class="card">
+      <div class="card-head"><h2>Mandate check</h2>
+        <span class="pill {{ 'ok' if mcheck.ok else 'warn' }}">{{ 'PASS' if mcheck.ok else 'NOT YET' if mcheck.route == 'defer' else 'BLOCKED' }}</span></div>
+      <p class="muted sm">Runs before automatic retries only. {{ mandate.rail }} · <span class="mono">{{ mandate.ref }}</span></p>
+      <ul class="gate">{% for k in mcheck.checks %}
+        <li class="{{ 'ok' if k.ok else 'bad' }}"><span class="gi">{{ icon('check' if k.ok else 'x', 16) }}</span>
+          <div><strong>{{ k.name }}</strong><div class="muted sm">{{ k.rule }}</div></div><span class="mono">{{ k.value }}</span></li>{% endfor %}
+      </ul>
+      <p class="muted sm">One notice covering every same-amount retry is a project assumption that needs legal review.</p>
+    </section>
+
+    <section class="card">
       <h2>Customer</h2>
       <dl class="dl">
         <dt>Plan</dt><dd>{{ c.tier }} · {{ c.amount|inr }}/month</dd>
@@ -90,13 +120,6 @@
         <dt>Access until</dt><dd>{{ c.access_until|dshort }}</dd>
       </dl>
       <form method="post" action="{{ url_for('inbound_stop', cid=c.id) }}"><button class="btn btn-outline" type="submit" {{ 'disabled' if c.status in ('RECOVERED','HARD_STOP') }}>{{ icon('phone', 16) }} Simulate: customer replies STOP</button></form>
-    </section>
-
-    <section class="card">
-      <div class="card-head"><h2>Case history</h2><a class="link" href="{{ url_for('audit_page', q=c.id) }}">Full audit trail</a></div>
-      <ul class="hist">{% for e in history %}
-        <li><span class="mono muted sm">{{ e.id }} · {{ e.ts|dt }}</span><div><strong class="mono">{{ e.event }}</strong> <span class="muted">{{ e.actor }}</span></div><p class="sm">{{ e.detail }}</p></li>{% endfor %}
-      </ul>
     </section>
   </div>
 </div>

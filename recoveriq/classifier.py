@@ -24,7 +24,7 @@ LABELS = {
 }
 
 WHY_CUSTOMER = {
-    INSUFFICIENT_FUNDS: "Your bank declined it because of a low balance. Nothing is wrong with your card.",
+    INSUFFICIENT_FUNDS: "Your bank declined it because of a low balance. Nothing is wrong with your payment method.",
     EXPIRED_CARD: "The card on file has expired, so the bank couldn't process it.",
     BANK_TIMEOUT: "Your bank took too long to respond. Nothing is wrong on your side; we'll retry quietly.",
     INVALID_ACCOUNT: "The payment account on file couldn't be used. A new payment method will fix it.",

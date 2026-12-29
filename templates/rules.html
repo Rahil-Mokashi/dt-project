@@ -1,23 +1,46 @@
 {% extends 'base.html' %}
-{% from '_macros.html' import icon %}
-{% block title %}Compliance rules{% endblock %}
+{% from '_macros.html' import icon, tag %}
+{% block title %}Rules and sources{% endblock %}
 {% block content %}
-<header class="page-head"><div><small class="eyebrow">Read-only</small><h1>Compliance rules</h1>
-<p class="sub">The six-point gate runs before every outbound message and every retry. If a check fails the action is blocked and the reason is logged.</p></div></header>
+<header class="page-head"><div><small class="eyebrow">Read-only</small><h1>Rules and sources</h1>
+<p class="sub">Where each rule comes from and how sure we are. This is student research, not legal advice, and no lawyer has reviewed it.</p></div>
+<div class="head-tools"><a class="btn btn-outline" href="{{ url_for('replay_page') }}">Compare rulebooks</a></div></header>
 <section class="card">
-  <ol class="rules">
-  {% for k in checks %}
-    <li><span class="num mono">{{ loop.index }}</span><div><strong>{{ k.name }}</strong><p class="muted">{{ k.rule }}</p></div></li>
-  {% endfor %}
+  <h2>What the labels mean</h2>
+  <ul class="rulelist">
+    <li><div>{{ tag('RBI') }}</div><p>Read on RBI's own website.</p></li>
+    <li><div>{{ tag('NPCI (reported)') }}</div><p>Known only from press reports. The original circular was not read.</p></li>
+    <li><div>{{ tag('Benchmark') }}</div><p>Written for a different kind of business. Shown for comparison, not enforced.</p></li>
+    <li><div>{{ tag('Project policy') }}</div><p>Our own choice or assumption. No law is claimed.</p></li>
+  </ul>
+</section>
+<section class="card">
+  <h2>Rules</h2>
+  <ul class="rulelist">{% for r in rules %}
+    <li class="rule-item"><div>{{ tag(r.tag) }}</div><div><strong>{{ r.title }}</strong><p>{{ r.text }}</p>
+      {% if r.caveat %}<p class="caveat">{{ r.caveat }}</p>{% endif %}
+      <p class="muted sm">{% if r.url %}Source: <a href="{{ r.url }}" rel="noopener noreferrer">{{ r.source }}</a>{% else %}Source: {{ r.source }}{% endif %} · checked {{ r.checked }}</p></div></li>{% endfor %}
+  </ul>
+</section>
+<section class="card">
+  <h2>Open questions</h2>
+  <ul class="plain">{% for q in questions %}<li>{{ q }}</li>{% endfor %}</ul>
+</section>
+<section class="card">
+  <h2>The six-point gate</h2>
+  <p class="muted">Runs before every message and every retry. A retry only needs hours, hard stop and the retry limit. Automatic retries then also need the mandate check.</p>
+  <ol class="rules">{% for k in checks %}
+    <li><span class="num mono">{{ loop.index }}</span><div><strong>{{ k.name }}</strong><p class="muted">{{ k.rule }}</p></div></li>{% endfor %}
   </ol>
 </section>
 <section class="card">
   <h2>When a check fails</h2>
   <ul class="plain">
-    <li>Outside contact hours: deferred to the next 9:00 AM</li>
+    <li>Outside contact hours: a message waits for the next 9:00 AM, a retry for the next permitted time</li>
     <li>Contact cap or retry limit reached: case moves to ESCALATED</li>
     <li>Hard-stop flag: case stays HARD_STOP, nothing is sent or retried</li>
     <li>DND: no message, PayTrack status only</li>
+    <li>Debit skipped or mandate cancelled: no automatic retry, Pay now still works</li>
   </ul>
   <p class="muted">Fraud holds are never auto-retried; they always go to a human.</p>
 </section>

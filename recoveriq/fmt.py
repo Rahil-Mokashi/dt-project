@@ -41,5 +41,17 @@ def inr(n):
     return "₹" + s
 
 
+def span(minutes):
+    """Minutes as '2 min', '3 h 20 min' or '1 day 4 h'"""
+    m = round(minutes)
+    if m < 60:
+        return f"{m} min"
+    h, m = divmod(m, 60)
+    if h < 24:
+        return f"{h} h {m} min" if m else f"{h} h"
+    d, h = divmod(h, 24)
+    return f"{d} day{'' if d == 1 else 's'}" + (f" {h} h" if h else "")
+
+
 def months(n):
     return f"{n} month{'' if n == 1 else 's'}"

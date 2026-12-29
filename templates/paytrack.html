@@ -25,17 +25,40 @@
   </ol>
 </section>
 
+{% if c.status in ('ANALYSED', 'ACTION_TAKEN', 'ESCALATED') %}
+<section class="card notice" aria-labelledby="debit-h">
+  <h2 id="debit-h">{{ 'Next automatic debit' if debit_at else 'Automatic debits' }}</h2>
+  {% if debit_at %}
+  <dl class="dl">
+    <dt>Merchant</dt><dd>{{ merchant }}</dd>
+    <dt>Amount</dt><dd class="mono">{{ c.amount|inr }}</dd>
+    <dt>Date and time</dt><dd class="mono">{{ debit_at|dt }}</dd>
+    <dt>Mandate</dt><dd class="mono">{{ mandate.ref }}</dd>
+    <dt>Reason</dt><dd>{{ notice.reason if notice else 'Monthly renewal' }}</dd>
+  </dl>
+  {% if notice %}<p class="muted sm">Notice sent {{ notice.sent_at|dt }} (simulated).{% if notice.debit_at != debit_at %} It was for the first attempt; we treat it as covering this retry of the same amount. That is a project assumption, not settled law.{% endif %}</p>{% endif %}
+  <a class="btn btn-outline block" href="{{ url_for('pt_confirm', code=code, action='skip-debit') }}">Skip this debit</a>
+  {% elif off == 'skipped' %}<p>You skipped this debit. Your mandate stays active for later months.</p>
+  {% elif off == 'cancelled' %}<p>You cancelled the mandate. We won't debit you automatically.</p>
+  {% else %}<p>None is planned for this payment.</p>{% endif %}
+  {% if off != 'cancelled' %}<a class="btn btn-text block" href="{{ url_for('pt_confirm', code=code, action='cancel-mandate') }}">Cancel mandate</a>{% endif %}
+</section>
+{% endif %}
+
 {% if paused %}<p class="note">Reminders are paused until {{ c.pause_until|dshort }}.</p>{% endif %}
 {% if can_act %}
 <form method="post" action="{{ url_for('pt_pay', code=code) }}"><button class="btn btn-primary block" type="submit">Pay {{ c.amount|inr }} now</button></form>
 <details class="alt">
   <summary class="btn btn-outline block">Use a different card or UPI</summary>
   <form method="post" action="{{ url_for('pt_method', code=code) }}" class="stack">
-    <label>Card number or UPI ID<input name="method" placeholder="name@upi" autocomplete="off" required></label>
+    <fieldset class="choices"><legend>Pick a pretend method. No real details are needed.</legend>
+      {% for k, v in methods.items() %}<label class="choice"><input type="radio" name="method" value="{{ k }}" required> {{ v }}</label>{% endfor %}
+    </fieldset>
     <button class="btn btn-primary block" type="submit">Save and retry (simulated)</button>
   </form>
 </details>
 <form method="post" action="{{ url_for('pt_pause', code=code) }}"><button class="btn btn-text block" type="submit">Pause reminders for 7 days</button></form>
+<p class="muted sm center">Pausing reminders does not stop an automatic debit.</p>
 {% endif %}
 
 <section class="card info">

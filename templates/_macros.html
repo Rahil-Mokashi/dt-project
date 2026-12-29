@@ -33,3 +33,5 @@
 {%- elif res.startswith('FLAG') %}<span class="cr flag">{{ res }}</span>
 {%- else %}<span class="muted">{{ res }}</span>{% endif -%}
 {%- endmacro %}
+
+{% macro tag(t) -%}<span class="tag tag-{{ t.split(' ')[0] }}">{{ t }}</span>{%- endmacro %}

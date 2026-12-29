@@ -5,11 +5,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{% block title %}RecoverIQ Nexus{% endblock %} · RecoverIQ Nexus</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap">
+<meta name="color-scheme" content="light dark">
 <link rel="stylesheet" href="{{ url_for('static', filename='css/app.css') }}">
 </head>
 <body>
+<a class="skip-link" href="#main">Skip to content</a>
+<p class="sim nomargin"><strong>Simulated demo.</strong> Payments, messages and customers are made up.</p>
 <div class="shell">
   <aside class="side">
     <div class="brand">
@@ -20,7 +21,8 @@
       <a href="{{ url_for('dashboard') }}" {% if ep == 'dashboard' %}aria-current="page"{% endif %}>{{ icon('trend') }} Revenue risk</a>
       <a href="{{ url_for('dashboard') }}#cases" {% if ep == 'case_page' %}aria-current="page"{% endif %}>{{ icon('cases') }} Recovery cases</a>
       <a href="{{ url_for('audit_page') }}" {% if ep == 'audit_page' %}aria-current="page"{% endif %}>{{ icon('audit') }} Audit trail</a>
-      <a href="{{ url_for('rules') }}" {% if ep == 'rules' %}aria-current="page"{% endif %}>{{ icon('rules') }} Compliance rules</a>
+      <a href="{{ url_for('rules') }}" {% if ep == 'rules' %}aria-current="page"{% endif %}>{{ icon('rules') }} Rules and sources</a>
+      <a href="{{ url_for('replay_page') }}" {% if ep == 'replay_page' %}aria-current="page"{% endif %}>{{ icon('refresh') }} Rulebook replay</a>
     </nav>
     <div class="demo-box">
       <strong>Demo mode</strong>
@@ -30,7 +32,7 @@
       </form>
     </div>
   </aside>
-  <main class="main">
+  <main class="main" id="main">
     {% with msgs = get_flashed_messages() %}{% if msgs %}<div class="flash" role="status">{% for m in msgs %}<p>{{ m }}</p>{% endfor %}</div>{% endif %}{% endwith %}
     {% block content %}{% endblock %}
   </main>

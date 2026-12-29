@@ -1,0 +1,22 @@
+{% extends 'paytrack_base.html' %}
+{% from '_macros.html' import icon %}
+{% block body %}
+{% set skip = action == 'skip-debit' %}
+<h1>{{ 'Skip this debit?' if skip else 'Cancel your mandate?' }}</h1>
+<section class="card">
+  {% if skip %}
+  <p>We won't take <strong>{{ c.amount|inr }}</strong>{% if debit_at %} on <strong>{{ debit_at|dt }}</strong>{% endif %}, and we won't retry it. Your mandate stays active for later months.</p>
+  {% else %}
+  <p>We won't debit you automatically again, this month or later. Mandate <span class="mono">{{ mandate.ref }}</span> ends now.</p>
+  {% endif %}
+  <p>Your access continues until {{ c.access_until|dshort }}. You can still choose Pay now. This does not stop reminders.</p>
+</section>
+<section class="card afa">
+  <h2>{{ icon('lock', 18) }} Extra approval (simulated)</h2>
+  <p>In real life your bank or UPI app would ask you to approve this. In this demo you only press the button. Never type a PIN or OTP here.</p>
+  <form method="post" action="{{ url_for('pt_confirmed', code=code, action=action) }}" class="stack">
+    <button class="btn btn-dark block" type="submit" name="afa" value="simulated">{{ 'Approve and skip this debit' if skip else 'Approve and cancel mandate' }}</button>
+    <a class="btn btn-outline block" href="{{ url_for('paytrack', code=code) }}">Go back, change nothing</a>
+  </form>
+</section>
+{% endblock %}

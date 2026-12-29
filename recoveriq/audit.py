@@ -3,7 +3,8 @@ from . import db
 from .fmt import pdt
 
 EVENTS = ["FAILED", "CLASSIFIED", "STRATEGY", "GATE_CHECK", "MSG_SENT", "BLOCKED", "DEFERRED",
-          "ESCALATED", "HARD_STOP", "RECOVERED", "RETRY_SCHEDULED", "PAUSED"]
+          "ESCALATED", "HARD_STOP", "RECOVERED", "RETRY_SCHEDULED", "RETRY_RUN", "PAUSED",
+          "DEBIT_SKIPPED", "MANDATE_CANCELLED", "MANDATE_CREATED", "NOTICE_SENT"]
 
 
 def log(conn, case_id, customer, event, result, actor, detail, amount=None,
@@ -58,6 +59,13 @@ def outside_rules(conn):
         if not (r["result"] or "").startswith("PASS") or not 9 <= pdt(r["ts"]).hour < 20:
             bad += 1
     return bad
+
+
+def gaps(conn, limit=8):
+    """Most common event-to-event steps and how long they took. The times come from made-up data."""
+    return [dict(r) for r in conn.execute(
+        "SELECT prev_event, event, COUNT(*) AS times, AVG(minutes) AS average, MAX(minutes) AS longest FROM audit_gaps "
+        "WHERE prev_event IS NOT NULL GROUP BY prev_event, event ORDER BY times DESC, prev_event, event LIMIT ?", (limit,))]
 
 
 def summary(conn):
