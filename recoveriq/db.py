@@ -37,6 +37,10 @@ CREATE TABLE IF NOT EXISTS notices (
   simulated INTEGER NOT NULL DEFAULT 1 CHECK (simulated = 1)
 );
 CREATE INDEX IF NOT EXISTS notices_case ON notices(case_id);
+CREATE VIEW IF NOT EXISTS audit_gaps AS
+SELECT n, case_id, event, ts, LAG(event) OVER w AS prev_event,
+       (julianday(ts) - julianday(LAG(ts) OVER w)) * 1440 AS minutes
+FROM audit WINDOW w AS (PARTITION BY case_id ORDER BY ts, n);
 CREATE TRIGGER IF NOT EXISTS audit_no_update BEFORE UPDATE ON audit
 BEGIN SELECT RAISE(ABORT, 'audit log is append-only'); END;
 CREATE TRIGGER IF NOT EXISTS audit_no_delete BEFORE DELETE ON audit

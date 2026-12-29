@@ -6,7 +6,7 @@ from urllib.parse import urlsplit
 from flask import Flask, Response, abort, flash, g, redirect, render_template, request, url_for
 
 from recoveriq import audit, charts, classifier, compliance, db, export, mandate, message_check, planner, replay, strategy, workflow
-from recoveriq.fmt import dshort, dtfull, inr, months, pd, pdt, tshort
+from recoveriq.fmt import dshort, dtfull, inr, months, pd, pdt, span, tshort
 from recoveriq.rulebook import OPEN_QUESTIONS, RULEBOOKS, RULES, clock
 
 PAGE = 10
@@ -40,7 +40,7 @@ def create_app(db_path=None):
     with db.connect(app.config["DB_PATH"]) as c:
         db.init_db(c)
     app.jinja_env.filters.update(
-        inr=inr, dshort=dshort, tshort=lambda s: tshort(pdt(s)), months=months,
+        inr=inr, span=span, dshort=dshort, tshort=lambda s: tshort(pdt(s)), months=months,
         label=lambda t: classifier.LABELS.get(t, "Not classified"),
         dt=lambda s: f"{dshort(s)}, {tshort(pdt(s))}")
 
@@ -231,7 +231,7 @@ def create_app(db_path=None):
         c = conn()
         f = audit_filters()
         return render_template("audit.html", rows=audit.query(c, f), s=audit.summary(c), f=f,
-                               events=audit.EVENTS, qs={k: v for k, v in f.items() if v})
+                               events=audit.EVENTS, gaps=audit.gaps(c), qs={k: v for k, v in f.items() if v})
 
     def audit_filters():
         return {k: request.args.get(k, "").strip() for k in ("date_from", "date_to", "q", "event", "result")}

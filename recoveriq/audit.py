@@ -61,6 +61,13 @@ def outside_rules(conn):
     return bad
 
 
+def gaps(conn, limit=8):
+    """Most common event-to-event steps and how long they took. The times come from made-up data."""
+    return [dict(r) for r in conn.execute(
+        "SELECT prev_event, event, COUNT(*) AS times, AVG(minutes) AS average, MAX(minutes) AS longest FROM audit_gaps "
+        "WHERE prev_event IS NOT NULL GROUP BY prev_event, event ORDER BY times DESC, prev_event, event LIMIT ?", (limit,))]
+
+
 def summary(conn):
     one = lambda sql: conn.execute(sql).fetchone()[0]
     return {
