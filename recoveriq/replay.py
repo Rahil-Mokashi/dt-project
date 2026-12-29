@@ -2,7 +2,6 @@
 
 Read-only. It re-checks recorded times and never guesses: where the history has no time or notice for an action,
 the answer is 'Not enough recorded data'. It says nothing about money or recovery rates."""
-from datetime import timedelta
 
 from . import db, planner
 from .compliance import in_hours, next_open

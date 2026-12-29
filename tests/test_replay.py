@@ -3,7 +3,7 @@ import re
 import pytest
 
 from app import create_app
-from recoveriq import charts, classifier, db, replay, workflow
+from recoveriq import charts, db, replay, workflow
 from recoveriq.rulebook import RULEBOOKS
 
 
