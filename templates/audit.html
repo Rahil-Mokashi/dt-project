@@ -30,13 +30,13 @@
     <button class="btn btn-outline" type="submit">Apply</button>
   </form>
   <div class="scroll">
-  <table class="mono audit">
+  <table class="mono audit cards">
     <thead><tr><th>Entry</th><th>Time (IST)</th><th>Case</th><th>Event</th><th>Compliance</th><th>By</th><th>Reason / detail</th><th class="r">Amount</th></tr></thead>
     <tbody>{% for e in rows %}
       <tr class="{{ 'blocked' if e.result.startswith('FAIL') }}">
-        <td>{{ e.id }}</td><td>{{ e.ts[:16] }}</td><td>{{ e.case_id }}<div class="muted sm">{{ e.customer }}</div></td>
-        <td>{{ e.event }}</td><td>{{ cmp(e.result) }}</td><td>{{ e.actor }}</td><td class="detail">{{ e.detail }}</td>
-        <td class="r {{ 'green strong' if e.event == 'RECOVERED' }}">{{ e.amount|inr if e.amount is not none else '' }}</td>
+        <td class="lead">{{ e.id }}</td><td data-l="Time (IST)">{{ e.ts[:16] }}</td><td data-l="Case"><div>{{ e.case_id }}<div class="muted sm">{{ e.customer }}</div></div></td>
+        <td data-l="Event">{{ e.event }}</td><td data-l="Compliance">{{ cmp(e.result) }}</td><td data-l="By">{{ e.actor }}</td><td data-l="Detail" class="detail">{{ e.detail }}</td>
+        <td data-l="Amount" class="r {{ 'green strong' if e.event == 'RECOVERED' }}">{{ e.amount|inr if e.amount is not none else '' }}</td>
       </tr>{% else %}<tr><td colspan="8" class="center muted">No entries match.</td></tr>{% endfor %}
     </tbody>
   </table>

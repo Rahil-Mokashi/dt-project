@@ -1,0 +1,35 @@
+{% macro flow(f, cls, narrow, labels) %}
+<svg class="fchart {{ cls }}" viewBox="0 0 {{ f.width }} {{ f.height + 8 }}" role="group" aria-label="{{ f.total }} cases from failure reason to current state">
+  <g class="ribs">{% for r in f.ribbons %}<a href="{{ url_for('dashboard', reason=r.reason, status=r.state) }}#cases" tabindex="-1" aria-hidden="true"><path class="rib fs-{{ r.state }}" d="{{ r.d }}"/><title>{{ labels[r.reason] }} to {{ r.state }}: {{ r.n }} case{{ '' if r.n == 1 else 's' }}</title></a>{% endfor %}</g>
+  {% for n in f.left %}<a href="{{ url_for('dashboard', reason=n.key) }}#cases" aria-label="{{ labels[n.key] }}: {{ n.n }} cases. Show them">
+    <rect class="fnode" x="{{ f.x0 - f.bar }}" y="{{ n.y }}" width="{{ f.bar }}" height="{{ n.h }}" rx="2"/>
+    {% if narrow %}<text class="flabel" text-anchor="end"><tspan x="{{ f.side - 7 }}" y="{{ n.mid - 3 }}">{{ labels[n.key] }}</tspan><tspan class="n" x="{{ f.side - 7 }}" y="{{ n.mid + 12 }}">{{ n.n }}</tspan></text>
+    {% else %}<text class="flabel" x="{{ f.side - 10 }}" y="{{ n.mid + 5 }}" text-anchor="end">{{ labels[n.key] }} <tspan class="n" dx="6">{{ n.n }}</tspan></text>{% endif %}</a>{% endfor %}
+  {% for n in f.right %}<a href="{{ url_for('dashboard', status=n.key) }}#cases" aria-label="{{ n.key }}: {{ n.n }} cases. Show them">
+    <rect class="fs-{{ n.key }}" x="{{ f.x1 }}" y="{{ n.y }}" width="{{ f.bar }}" height="{{ n.h }}" rx="2"/>
+    {% if narrow %}<text class="flabel"><tspan class="n" x="{{ f.x1 + f.bar + 7 }}" y="{{ n.mid - 3 }}">{{ n.n }}</tspan><tspan class="fstate" x="{{ f.x1 + f.bar + 7 }}" y="{{ n.mid + 12 }}">{{ n.key }}</tspan></text>
+    {% else %}<text class="flabel" x="{{ f.x1 + f.bar + 10 }}" y="{{ n.mid + 5 }}"><tspan class="n">{{ n.n }}</tspan> <tspan class="fstate" dx="6">{{ n.key }}</tspan></text>{% endif %}</a>{% endfor %}
+</svg>
+{% endmacro %}
+
+{% macro rail(r, cls, label, now='', debit='', marks=true) %}
+{% set top = 32 if marks else 4 %}
+<svg class="rail {{ cls }}" viewBox="0 0 {{ r.width }} {{ top + (76 if marks and debit else 54) }}" role="img" aria-label="{{ label }}">
+  <defs><pattern id="h{{ r.width }}{{ '' if marks else 'b' }}" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><path class="r-hatch" d="M0 0V7"/></pattern></defs>
+  <rect class="r-closed" x="{{ r.x0 }}" y="{{ top + 4 }}" width="{{ r.x1 - r.x0 }}" height="22" rx="4"/>
+  {% for s in r.open %}<rect class="r-open" x="{{ s.x }}" y="{{ top }}" width="{{ s.w }}" height="30" rx="4"><title>Retries may run {{ s.label }}</title></rect>{% endfor %}
+  {% for s in r.peak %}<rect class="r-peak" x="{{ s.x }}" y="{{ top }}" width="{{ s.w }}" height="30" rx="4"/><rect fill="url(#h{{ r.width }}{{ '' if marks else 'b' }})" x="{{ s.x }}" y="{{ top }}" width="{{ s.w }}" height="30" rx="4"><title>UPI peak window {{ s.label }}</title></rect>{% endfor %}
+  {% for t in r.ticks %}<path class="r-tick" d="M{{ t.x }} {{ top + 30 }}v5"/><text class="r-tt" x="{{ t.x }}" y="{{ top + 48 }}" text-anchor="{{ t.anchor }}">{{ t.text }}</text>{% endfor %}
+  {% if r.now %}<path class="r-now" d="M{{ r.now.x }} {{ top - 6 }}V{{ top + 34 }}"/><circle class="r-now-dot" cx="{{ r.now.x }}" cy="{{ top - 6 }}" r="4"/><text class="r-lab" x="{{ r.now.x + (8 if r.now.anchor == 'start' else -8 if r.now.anchor == 'end' else 0) }}" y="{{ top - 14 }}" text-anchor="{{ r.now.anchor }}">{{ now }}</text>{% endif %}
+  {% if r.debit %}<path class="r-debit" d="M{{ r.debit.x }} {{ top + 6 }}l9 9l-9 9l-9 -9z"/><text class="r-lab" x="{{ r.debit.x }}" y="{{ top + 70 }}" text-anchor="{{ r.debit.anchor }}">{{ debit }}</text>{% endif %}
+</svg>
+{% endmacro %}
+
+{% macro legend(upi, debit=false) %}
+<ul class="legend">
+  <li><svg width="18" height="14" aria-hidden="true"><rect class="r-open" x="1" y="1" width="16" height="12" rx="3"/></svg>Retries may run</li>
+  {% if upi %}<li><svg width="18" height="14" aria-hidden="true"><rect class="r-peak" x="1" y="1" width="16" height="12" rx="3"/><path class="r-hatch" d="M4 13L12 1M9 13L17 1"/></svg>UPI peak window, reported</li>{% endif %}
+  <li><svg width="18" height="14" aria-hidden="true"><rect class="r-closed" x="1" y="1" width="16" height="12" rx="3"/></svg>Closed</li>
+  {% if debit %}<li><svg width="18" height="18" aria-hidden="true"><path class="r-debit" d="M9 1l8 8l-8 8l-8 -8z"/></svg>Next automatic retry</li>{% endif %}
+</ul>
+{% endmacro %}

@@ -5,13 +5,14 @@ from urllib.parse import urlsplit
 
 from flask import Flask, Response, abort, flash, g, redirect, render_template, request, url_for
 
-from recoveriq import audit, classifier, compliance, db, export, mandate, message_check, strategy, workflow
+from recoveriq import audit, charts, classifier, compliance, db, export, mandate, message_check, planner, replay, strategy, workflow
 from recoveriq.fmt import dshort, dtfull, inr, months, pd, pdt, tshort
-from recoveriq.rulebook import OPEN_QUESTIONS, RULES
+from recoveriq.rulebook import OPEN_QUESTIONS, RULEBOOKS, RULES, clock
 
 PAGE = 10
 TIERS = ["Basic", "Premium"]
 STEPS = ["FAILED", "ANALYSED", "ACTION_TAKEN"]
+FLOW_STATES = ["FAILED", "ANALYSED", "ACTION_TAKEN", "ESCALATED", "HARD_STOP", "RECOVERED"]
 TERMINAL = ("RECOVERED", "ESCALATED", "HARD_STOP")
 DEMO_METHODS = {"upi": "Demo UPI", "card": "Demo card"}  # fictional: no real payment details are ever asked for
 HEADERS = {
@@ -94,11 +95,11 @@ def create_app(db_path=None):
     def dashboard():
         c = conn()
         args = {k: request.args.get(k, "") for k in ("q", "reason", "status", "tier")}
-        rows = [dict(r) for r in c.execute("SELECT * FROM cases")]
+        rows = everything = [dict(r) for r in c.execute("SELECT * FROM cases")]
         q = args["q"].strip().lower()
         rows = [r for r in rows
                 if (not q or q in r["name"].lower() or q in r["id"].lower())
-                and (not args["reason"] or (r["failure_type"] or "NONE") == args["reason"])
+                and (not args["reason"] or args["reason"] in (r["failure_type"] or "NONE", classifier.classify(r["decline_code"])["type"]))
                 and (not args["status"] or r["status"] == args["status"])
                 and (not args["tier"] or r["tier"] == args["tier"])]
         rows.sort(key=workflow.priority)
@@ -110,7 +111,9 @@ def create_app(db_path=None):
         qs = {k: v for k, v in args.items() if v}
         return render_template("dashboard.html", s=workflow.stats(c), rows=rows[(page - 1) * PAGE:page * PAGE],
                                total=len(rows), page=page, pages=pages, args=args, qs=qs,
-                               reasons=classifier.LABELS, states=workflow.STATES, tiers=TIERS)
+                               reasons=classifier.LABELS, states=workflow.STATES, tiers=TIERS,
+                               flow=charts.flow(everything, FLOW_STATES, 1000, 6, 16, 190),
+                               flow_n=charts.flow(everything, FLOW_STATES, 350, 6, 26, 112))
 
     @app.post("/clock")
     def set_clock():
@@ -171,6 +174,8 @@ def create_app(db_path=None):
             since=f"{['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][m - 1]} {y}",
             code=int(case["id"][3:]), link=strategy.link(case), next=workflow.next_step(dict(case, next_retry_at=debit_at), mandate.off(mand)),
             mandate=mand, notice=note, mcheck=mandate.check(mand, note, case, now), debit_at=debit_at,
+            why_time=workflow.explain_time(c, case), debit_today=bool(debit_at) and pdt(debit_at).date() == now.date(),
+            rails=[charts.rail(mand["rail"], w, now, pdt(debit_at) if debit_at else None, step=s) for w, s in ((1000, 3), (350, 6))],
             editing=editing, draft=draft if draft is not None else case["message"], problems=problems,
             max_chars=message_check.MAX_CHARS)
 
@@ -246,6 +251,18 @@ def create_app(db_path=None):
         return render_template("rules.html", rules=RULES, questions=OPEN_QUESTIONS, checks=compliance.check(
             {"contacts": 0, "pause_until": None, "consent_withdrawn_at": None, "opt_in": 1, "dnd": 0,
              "hard_stop": 0, "retries": 0}, db.now(conn()))["checks"])
+
+    @app.route("/replay")
+    def replay_page():
+        a, b = request.args.get("a", "current"), request.args.get("b", "fresh")
+        if a not in RULEBOOKS or b not in RULEBOOKS:
+            abort(404)
+        both = {k: RULEBOOKS[k] for k in (a, b)}
+        return render_template(
+            "replay.html", r=replay.compare(conn(), a, b), books=RULEBOOKS,
+            rails={k: {m: charts.rail(m, 480, rulebook=v, step=6) for m in ("UPI", "CARD")} for k, v in both.items()},
+            slots={k: {m: ", ".join(f"{clock(x)}–{clock(y)}" for x, y in planner.open_slots(m, v)) for m in ("UPI", "CARD")}
+                   for k, v in both.items()})
 
     # ---------- PayTrack (customer) ----------
     @app.route("/t/<code>")

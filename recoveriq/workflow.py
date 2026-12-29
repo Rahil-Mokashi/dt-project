@@ -89,6 +89,31 @@ def upcoming_debit(conn, case):
     return plan_for(conn, case)["retry_at"] if case["status"] == "ANALYSED" else None
 
 
+def explain_time(conn, case):
+    """Plain sentence: when the next automatic retry runs and why then."""
+    m = mandate.get(conn, case["id"])
+    if case["status"] == "FAILED":
+        return "No retry is planned yet. This case has not been classified."
+    if case["status"] in ("RECOVERED", "HARD_STOP"):
+        return "No retry is planned. This case is closed."
+    if mandate.off(m):
+        what = "skipped this debit" if mandate.off(m) == "skipped" else "cancelled the mandate"
+        return f"No automatic retry will run. The customer {what}."
+    at = upcoming_debit(conn, case)
+    if not at:
+        return ("No automatic retry is planned. A person is handling this case." if case["status"] == "ESCALATED"
+                else "No automatic retry is planned. The customer has to add a new payment method first.")
+    when = lambda t: f"{dshort(t)}, {tshort(pdt(t))}"
+    verb = "is set for" if case["next_retry_at"] else "would run on"
+    if case["next_retry_at"] and case["next_retry_at"] != at:
+        why = planner.why_blocked(m["rail"], pdt(case["next_retry_at"]))
+        return (f"The next retry was set for {when(case['next_retry_at'])}, " +
+                (f"which is blocked ({why}). It can run on {when(at)}." if why else f"and is overdue. It can run from {when(at)}."))
+    rail = ("outside the reported UPI peak windows" if m["rail"] == "UPI"
+            else "and this case pays by card, so UPI peak windows do not apply")
+    return f"The next retry {verb} {when(at)}. That is inside our {CURRENT.hours_text} hours, {rail}."
+
+
 # ---------- classification + strategy ----------
 def _when(slot):
     """'30 Oct, 9:00 AM (moved: UPI peak window ...)'"""
