@@ -77,12 +77,12 @@ Still open: whether every retry needs its own notice, whether the UPI windows ar
 | `audit`, `export`, `charts` | append-only log and timing view (SQL window function), CSV/PDF, SVG geometry |
 
 ## Tests
-`python -m pytest -q` gave **93 passed** on 30 Dec 2026 (Python 3.12 and 3.13). GitHub Actions is set up to run the same command on every push.
+`python -m pytest -q` gave **108 passed** on 30 Dec 2026 (Python 3.12 and 3.13). GitHub Actions is set up to run the same command on every push.
 
 ## Known limits
 - No login. PayTrack links are guessable (`/t/1042`). Run it only on your own computer.
 - Payments, notices, mandates, approvals and retry results are simulated. The recovered figure is not evidence that this works.
-- The message check knows a list of English patterns. It misses anything it has no pattern for, so a person still has to read each message.
+- The message check knows a list of English patterns and refuses other scripts. It still misses look-alike digits ("c0urt") and anything it has no pattern for, so a person still has to read each message.
 - Cross-site POSTs are refused using the browser's `Origin` and `Sec-Fetch-Site` headers; there are no CSRF tokens.
 - The payment method of each case (UPI or card) is made up. Seeded history from before the mandate check stays as it was, so some old retries fall inside UPI peak windows.
 - "Contacts today" is a stored counter that restarts with **Next day**, not derived from the audit log.

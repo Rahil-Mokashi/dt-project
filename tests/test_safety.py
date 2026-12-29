@@ -137,3 +137,26 @@ def test_cycle_after_hours_reports_deferred_not_run(conn):
     db.set_clock(conn, "21:00")
     r = workflow.run_cycle(conn)
     assert (r["retried"], r["deferred"], r["blocked"]) == (0, 7, 0)  # 6 bank timeouts and 1 overdue low-balance retry (SP-3806)
+
+
+@pytest.mark.parametrize("extra", [
+    "We take l\u0435gal action.", "We will take l\u00e9gal action.", "l e g a l action follows.", "_legal_-action follows.",
+    "Pay scammer@upi instead.", "Call 98765 43210 to pay.", "Visit evil.shop now.", "Pay 999/- today.",
+    "Add 200 rupees late fee.", "You will lose access.", "50 percent off.", "STOP does not work.",
+    "\u0915\u093e\u0928\u0942\u0928\u0940 \u0915\u093e\u0930\u094d\u0930\u0935\u093e\u0908"])
+def test_check_catches_disguised_wording(conn, extra):
+    case = workflow.get_case(conn, "SP-1042")
+    link = strategy.link(case)
+    good = f"Hi Priya, your \u20b9{case['amount']} renewal didn't go through. You won't lose access. {link}\n{strategy.STOP_LINE}"
+    assert message_check.check(case, good) == []
+    assert message_check.check(case, good.replace("You won't", extra + " You won't"))
+
+
+def test_pdf_filters_are_text_not_markup(client):
+    r = client.get("/audit.pdf", query_string={"date_from": "<b>x", "date_to": '<img src="/nope.png"/>'})
+    assert r.status_code == 200 and r.data.startswith(b"%PDF")
+
+
+def test_confirmation_only_exists_after_a_stop(client):
+    assert client.get("/t/1042/confirmation.txt").status_code == 404
+    assert "simulated" in client.get("/t/0388/confirmation.txt").text
