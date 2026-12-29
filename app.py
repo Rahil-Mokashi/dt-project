@@ -75,7 +75,7 @@ def create_app(db_path=None):
     def inject():
         c = conn()
         now = db.now(c)
-        return {"clock": db.get_clock(c), "in_hours": compliance.OPEN_H <= now.hour < compliance.CLOSE_H,
+        return {"clock": db.get_clock(c), "in_hours": compliance.in_hours(now),
                 "ep": request.endpoint or ""}
 
     def case_or_404(code):
