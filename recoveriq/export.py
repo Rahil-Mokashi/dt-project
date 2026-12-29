@@ -60,7 +60,7 @@ def pdf_bytes(conn, filters):
     rules.setStyle(t_style)
     doc.build([
         Paragraph("RecoverIQ Nexus: compliance report", st["Title"]),
-        Paragraph(f"StudyPro workspace · synthetic demo data · period {lo} to {hi} · "
+        Paragraph(f"StudyPro workspace · synthetic demo data · period {text(lo)} to {text(hi)} · "
                   f"{len(rows)} entries · generated {db.now(conn).strftime('%d %b %Y')} (demo date)", st["BodyText"]),
         Spacer(1, 6),
         Paragraph(f"Cases logged: {s['cases']} · Actions blocked: {s['blocked']} · Hard stops: {s['hard_stops']} · "

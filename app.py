@@ -239,7 +239,7 @@ def create_app(db_path=None):
     @app.route("/audit.csv")
     def audit_csv():
         return Response(export.csv_bytes(conn(), audit_filters()), mimetype="text/csv",
-                        headers={"Content-Disposition": "attachment; filename=recoveriq-audit.csv"})
+                        headers={"Content-Disposition": "attachment; filename=recoveriq-audit-simulated.csv"})
 
     @app.route("/audit.pdf")
     def audit_pdf():
@@ -362,9 +362,11 @@ def create_app(db_path=None):
     @app.route("/t/<code>/confirmation.txt")
     def pt_confirmation(code):
         c = case_or_404(code)
+        if c["status"] != "HARD_STOP":  # nothing was stopped, so there is nothing to confirm
+            abort(404)
         text = (f"StudyPro: reminders stopped\nCase: {c['id']}\nConfirmation: {c['confirmation_id']}\n"
                 f"Stopped at: {dtfull(pdt(c['consent_withdrawn_at'])) if c['consent_withdrawn_at'] else 'n/a'}\n"
-                "No further reminders or automatic charge attempts will be made.\n(Synthetic demo data)\n")
+                "No further reminders or automatic charge attempts will be made.\n(Synthetic demo data. Payments and messages are simulated.)\n")
         return Response(text, mimetype="text/plain",
                         headers={"Content-Disposition": f"attachment; filename={c['confirmation_id']}.txt"})
 
