@@ -1,7 +1,7 @@
 """Workflow state machine plus every action that changes a case. Each transition is audited."""
 from datetime import timedelta
 
-from . import audit, classifier, compliance, db, strategy
+from . import audit, classifier, compliance, db, message_check, strategy
 from .fmt import dshort, pdt, tshort
 
 STATES = ["FAILED", "ANALYSED", "ACTION_TAKEN", "RECOVERED", "ESCALATED", "HARD_STOP"]
@@ -68,16 +68,17 @@ def classify_and_draft(conn, case_id, actor="Agent"):
 
 
 def run_cycle(conn):
-    """Classify FAILED cases, draft strategies, run due silent retries. Never sends owner-approval messages."""
-    done = {"classified": 0, "retried": 0}
+    """Classify FAILED cases, draft strategies, run due silent retries. Never sends owner-approval messages.
+    'retried' counts retries that reached the (simulated) gateway; the rest are 'deferred' or 'blocked'."""
+    done = {"classified": 0, "retried": 0, "deferred": 0, "blocked": 0}
     for r in conn.execute("SELECT id FROM cases WHERE status='FAILED' ORDER BY id").fetchall():
         classify_and_draft(conn, r["id"])
         done["classified"] += 1
     now = db.now_str(conn)
     for r in conn.execute("SELECT id FROM cases WHERE status='ACTION_TAKEN' AND failure_type='BANK_TIMEOUT' "
                           "AND next_retry_at<=? ORDER BY id", (now,)).fetchall():
-        attempt_retry(conn, r["id"])
-        done["retried"] += 1
+        res = attempt_retry(conn, r["id"])
+        done["retried" if res["ok"] else "deferred" if res["outcome"] == "defer" else "blocked"] += 1
     return done
 
 
@@ -122,6 +123,11 @@ def send_message(conn, case_id, actor="Owner"):
         return {"ok": False, "outcome": out, "msg": f"Blocked: {gate['result']}"}
     if case["status"] != "ANALYSED" or not case["message"]:
         return {"ok": False, "outcome": "state", "msg": f"Cannot send in state {case['status']}"}
+    problems = message_check.check(case, case["message"])
+    if problems:
+        _log(conn, case, "BLOCKED", "FAIL message check", "System", "Message not sent. " + "; ".join(problems))
+        conn.commit()
+        return {"ok": False, "outcome": "message", "msg": "Not sent. " + "; ".join(problems), "problems": problems}
     p = strategy.plan(case)
     _set(conn, case_id, contacts=case["contacts"] + 1, deferred_until=None)
     transition(conn, case_id, "ACTION_TAKEN", actor, "WhatsApp message sent (simulated)", result=gate["result"])
@@ -135,6 +141,8 @@ def send_message(conn, case_id, actor="Owner"):
 def attempt_retry(conn, case_id, success=None, actor="System", note=None):
     """Retry the charge (simulated). Runs the gate first. Fraud holds are never retried."""
     case = get_case(conn, case_id)
+    if case["status"] in ("FAILED", "RECOVERED"):
+        raise IllegalTransition(f"no retry in state {case['status']}")
     now = db.now(conn)
     if case["failure_type"] == classifier.FRAUD_HOLD or case["decline_code"] in (59, 62):
         _log(conn, case, "BLOCKED", "FAIL fraud hold", "System", "Retry refused: fraud hold is never auto-retried")
@@ -168,8 +176,8 @@ def attempt_retry(conn, case_id, success=None, actor="System", note=None):
 
 
 def _recover(conn, case, actor, reason):
-    _set(conn, case["id"], recovered_amount=case["amount"], recovered_at=db.now_str(conn), next_retry_at=None)
     transition(conn, case["id"], "RECOVERED", actor, reason, amount=case["amount"])
+    _set(conn, case["id"], recovered_amount=case["amount"], recovered_at=db.now_str(conn), next_retry_at=None)
 
 
 # ---------- owner / customer actions ----------
@@ -207,24 +215,38 @@ def update_method(conn, case_id):
 
 def pause_reminders(conn, case_id, days=7):
     case = get_case(conn, case_id)
+    if case["status"] not in OPEN:
+        raise IllegalTransition(f"reminders cannot be paused in state {case['status']}")
     until = (db.now(conn) + timedelta(days=days)).strftime("%Y-%m-%d")
     _set(conn, case_id, pause_until=until)
     _log(conn, case, "PAUSED", "—", "Customer", f"Customer paused reminders for {days} days (until {dshort(until)})")
     conn.commit()
 
 
+def _editable(case):
+    if case["status"] != "ANALYSED" or not case["message"]:
+        raise IllegalTransition(f"the draft cannot be changed in state {case['status']}")
+
+
 def set_message(conn, case_id, text):
+    """Save the owner's edit if the message check finds no problem. A refused edit leaves the old draft in place."""
     case = get_case(conn, case_id)
-    text = text.strip()
+    _editable(case)
+    text = text.replace("\r\n", "\n").strip()
     if not text.endswith(strategy.STOP_LINE):
         text += "\n" + strategy.STOP_LINE
+    problems = message_check.check(case, text)
+    if problems:
+        return {"ok": False, "msg": "Draft not saved. " + "; ".join(problems), "problems": problems}
     _set(conn, case_id, message=text, message_source="edited")
     _log(conn, case, "STRATEGY", "—", "Owner", "Message draft edited by the owner")
     conn.commit()
+    return {"ok": True, "msg": "Draft saved."}
 
 
 def regenerate_message(conn, case_id):
     case = get_case(conn, case_id)
+    _editable(case)
     text, src = strategy.generate_message(case)
     _set(conn, case_id, message=text, message_source=src)
     _log(conn, case, "STRATEGY", "—", "Owner", f"Message draft regenerated ({src})")

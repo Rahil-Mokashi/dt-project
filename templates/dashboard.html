@@ -18,7 +18,7 @@
 <section class="kpis" aria-label="Key numbers">
   <div class="card kpi"><span class="k-label">Failed payments</span><strong class="k-num mono">{{ s.failed }}</strong><span class="muted">cases this cycle</span></div>
   <div class="card kpi"><span class="k-label">Revenue at risk</span><strong class="k-num mono">{{ s.at_risk|inr }}</strong><span class="muted">across open cases</span></div>
-  <div class="card kpi kpi-solid"><span class="k-label">Recovered <span class="live"><i></i>LIVE</span></span><strong class="k-num mono">{{ s.recovered|inr }}</strong>
+  <div class="card kpi kpi-solid"><span class="k-label">Recovered <span class="live">SIMULATED</span></span><strong class="k-num mono">{{ s.recovered|inr }}</strong>
     <span>{% if s.latest %}Latest: +{{ s.latest.amount|inr }} · {{ s.latest.name }} · {{ s.latest.recovered_at|dt }}{% else %}Nothing recovered yet{% endif %}</span></div>
   <div class="card kpi kpi-amber"><span class="k-label">Needs attention</span><strong class="k-num mono">{{ s.attention }}</strong><span>{{ s.escalated }} escalated · {{ s.awaiting }} awaiting approval</span></div>
   <div class="card kpi"><span class="k-label">Blocked by compliance</span><strong class="k-num mono">{{ s.blocked_total }}</strong><span class="muted">{{ s.blocked_text or 'none' }}</span></div>

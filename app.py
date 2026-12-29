@@ -1,18 +1,40 @@
+import os
+import re
+import secrets
+from urllib.parse import urlsplit
+
 from flask import Flask, Response, abort, flash, g, redirect, render_template, request, url_for
 
-from recoveriq import audit, classifier, compliance, db, export, strategy, workflow
+from recoveriq import audit, classifier, compliance, db, export, message_check, strategy, workflow
 from recoveriq.fmt import dshort, dtfull, inr, months, pd, pdt, tshort
 
 PAGE = 10
 TIERS = ["Basic", "Premium"]
 STEPS = ["FAILED", "ANALYSED", "ACTION_TAKEN"]
 TERMINAL = ("RECOVERED", "ESCALATED", "HARD_STOP")
+DEMO_METHODS = {"upi": "Demo UPI", "card": "Demo card"}  # fictional: no real payment details are ever asked for
+HEADERS = {
+    "Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; "
+                               "img-src 'self' data:; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "DENY",
+    "Referrer-Policy": "same-origin",
+}
+
+
+def local_path(url, host):
+    """Path of `url` if it is a page of this app, else None. Refuses '//host' paths, which browsers treat as external."""
+    u = urlsplit(url or "")
+    if u.netloc != host or not re.match(r"/(?![/\\])", u.path):
+        return None
+    return u.path + (f"?{u.query}" if u.query else "")
 
 
 def create_app(db_path=None):
     app = Flask(__name__)
     app.config["DB_PATH"] = db_path or db.DEFAULT_DB
-    app.secret_key = "recoveriq-demo"  # demo only: flash messages
+    # Signs flash messages only. Without the variable, a new key per start just drops pending flashes.
+    app.secret_key = os.environ.get("RECOVERIQ_SECRET") or secrets.token_hex(32)
     with db.connect(app.config["DB_PATH"]) as c:
         db.init_db(c)
     app.jinja_env.filters.update(
@@ -24,6 +46,24 @@ def create_app(db_path=None):
         if "db" not in g:
             g.db = db.connect(app.config["DB_PATH"])
         return g.db
+
+    @app.before_request
+    def refuse_cross_site_posts():
+        """Browsers send Origin (or Sec-Fetch-Site) with a POST; one that names another site is refused."""
+        if request.method in ("GET", "HEAD", "OPTIONS"):
+            return
+        origin = request.headers.get("Origin")
+        if origin is not None:
+            if origin != request.host_url.rstrip("/"):
+                abort(403)
+        elif request.headers.get("Sec-Fetch-Site", "same-origin") not in ("same-origin", "none"):
+            abort(403)
+
+    @app.after_request
+    def security_headers(resp):
+        for k, v in HEADERS.items():
+            resp.headers.setdefault(k, v)
+        return resp
 
     @app.teardown_appcontext
     def close(_):
@@ -39,7 +79,7 @@ def create_app(db_path=None):
                 "ep": request.endpoint or ""}
 
     def case_or_404(code):
-        cid = code if code.startswith("SP-") else f"SP-{int(code):04d}" if code.isdigit() else code
+        cid = f"SP-{int(code):04d}" if re.fullmatch(r"[0-9]{1,6}", code) else code
         case = workflow.get_case(conn(), cid)
         if not case:
             abort(404)
@@ -76,12 +116,13 @@ def create_app(db_path=None):
             db.set_clock(conn(), request.form["time"])
         except ValueError:
             flash("Enter the demo clock as HH:MM.")
-        return redirect(request.referrer or url_for("dashboard"))
+        return redirect(local_path(request.referrer, request.host) or url_for("dashboard"))
 
     @app.post("/run-cycle")
     def run_cycle():
         r = workflow.run_cycle(conn())
-        flash(f"Recovery cycle done: {r['classified']} classified, {r['retried']} silent retries run.")
+        flash(f"Recovery cycle done: {r['classified']} classified, {r['retried']} retries run, "
+              f"{r['deferred']} deferred, {r['blocked']} blocked.")
         return redirect(url_for("dashboard"))
 
     @app.post("/reset")
@@ -92,6 +133,9 @@ def create_app(db_path=None):
 
     @app.route("/cases/<cid>")
     def case_page(cid):
+        return render_case(cid, editing=request.args.get("edit") == "1")
+
+    def render_case(cid, editing=False, draft=None, problems=()):
         c = conn()
         case = case_or_404(cid)
         now = db.now(c)
@@ -115,9 +159,11 @@ def create_app(db_path=None):
             now=now, gate_id=gate_log["id"] if gate_log else "—", history=audit.for_case(c, case["id"], 6),
             since=f"{['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][m - 1]} {y}",
             code=int(case["id"][3:]), link=strategy.link(case), next=workflow.next_step(case),
-            editing=request.args.get("edit") == "1")
+            editing=editing, draft=draft if draft is not None else case["message"], problems=problems,
+            max_chars=message_check.MAX_CHARS)
 
     def act(cid, fn, ok_msg=None):
+        cid = case_or_404(cid)["id"]
         try:
             res = fn()
             if isinstance(res, dict):
@@ -148,7 +194,16 @@ def create_app(db_path=None):
 
     @app.post("/cases/<cid>/edit")
     def edit(cid):
-        return act(cid, lambda: workflow.set_message(conn(), cid, request.form["message"]), "Draft saved.")
+        text, res = request.form["message"], {}
+
+        def save():
+            res.update(workflow.set_message(conn(), cid, text))
+            return res if res["ok"] else None
+
+        page = act(cid, save)
+        if res.get("problems"):  # show the refused text again so the owner can fix it
+            return render_case(cid, editing=True, draft=text, problems=res["problems"]), 422
+        return page
 
     @app.post("/cases/<cid>/regenerate")
     def regenerate(cid):
@@ -216,7 +271,7 @@ def create_app(db_path=None):
             "paytrack_stop.html" if st == "HARD_STOP" else "paytrack.html", c=case, why=classifier.WHY_CUSTOMER[t],
             steps=steps, cur=cur, sent=sent, more=max(total_msgs - sent, 0), code=int(case["id"][3:]),
             paused=case["pause_until"] and db.now(conn()).date() < pd(case["pause_until"]),
-            can_act=st in ("ANALYSED", "ACTION_TAKEN", "ESCALATED"), first=strategy.first_name(case))
+            can_act=st in ("ANALYSED", "ACTION_TAKEN", "ESCALATED"), first=strategy.first_name(case), methods=DEMO_METHODS)
 
     def pt_act(code, fn, ok_msg):
         case = case_or_404(code)
@@ -233,6 +288,9 @@ def create_app(db_path=None):
 
     @app.post("/t/<code>/method")
     def pt_method(code):
+        if request.form.get("method") not in DEMO_METHODS:
+            flash("Choose one of the demo payment methods.")
+            return redirect(url_for("paytrack", code=int(case_or_404(code)["id"][3:])))
         return pt_act(code, lambda i: workflow.update_method(conn(), i), "New payment method saved (simulated).")
 
     @app.post("/t/<code>/pause")
@@ -246,9 +304,9 @@ def create_app(db_path=None):
 
     @app.post("/t/<code>/keep")
     def pt_keep(code):
-        case_or_404(code)
+        case = case_or_404(code)
         flash("Demo: a customer-initiated payment would be handled outside reminders. The hard stop stays in force.")
-        return redirect(url_for("paytrack", code=int(code.replace("SP-", ""))))
+        return redirect(url_for("paytrack", code=int(case["id"][3:])))
 
     @app.route("/t/<code>/confirmation.txt")
     def pt_confirmation(code):

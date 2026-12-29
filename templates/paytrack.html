@@ -31,7 +31,9 @@
 <details class="alt">
   <summary class="btn btn-outline block">Use a different card or UPI</summary>
   <form method="post" action="{{ url_for('pt_method', code=code) }}" class="stack">
-    <label>Card number or UPI ID<input name="method" placeholder="name@upi" autocomplete="off" required></label>
+    <fieldset class="choices"><legend>Pick a pretend method. No real details are needed.</legend>
+      {% for k, v in methods.items() %}<label class="choice"><input type="radio" name="method" value="{{ k }}" required> {{ v }}</label>{% endfor %}
+    </fieldset>
     <button class="btn btn-primary block" type="submit">Save and retry (simulated)</button>
   </form>
 </details>

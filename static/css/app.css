@@ -217,3 +217,7 @@ table.audit tr.blocked { background: #FFFBF4; }
   .bars li { grid-template-columns: 100px 1fr 28px; }
 }
 @media (max-width: 520px) { .kpis { grid-template-columns: 1fr; } h1 { font-size: 24px; } }
+.choices { border: 0; padding: 0; margin: 0; display: grid; gap: 8px; }
+.choices legend { font-size: 13px; color: var(--muted); padding: 0; margin-bottom: 8px; }
+.stack .choice { flex-direction: row; align-items: center; gap: 10px; min-height: 44px; padding: 0 12px; border: 1px solid #B8C0BB; border-radius: 10px; font-size: 14.5px; color: var(--ink); }
+.choice input { min-height: 0; width: 18px; height: 18px; accent-color: var(--pri); }

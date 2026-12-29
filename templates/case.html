@@ -34,7 +34,7 @@
 
     {% if plan %}
     <section class="card">
-      <div class="card-head"><h2>Recommended strategy</h2><span class="muted sm">AI strategy generator · Claude</span></div>
+      <div class="card-head"><h2>Recommended strategy</h2><span class="muted sm">Rule-based strategy</span></div>
       <p class="strategy">{{ plan.name }}</p><p class="muted">{{ plan.reason }}</p>
       <dl class="plan">{% for label, text in plan.steps %}<div><dt class="mono">{{ label }}</dt><dd>{{ text }}</dd></div>{% endfor %}</dl>
     </section>
@@ -45,7 +45,9 @@
       <div class="card-head"><h2>Message draft</h2><span class="pill">WhatsApp · English</span></div>
       {% if editing and c.status == 'ANALYSED' %}
       <form method="post" action="{{ url_for('edit', cid=c.id) }}">
-        <label class="sr" for="msg">Message</label><textarea id="msg" name="message" rows="7">{{ c.message }}</textarea>
+        <label class="sr" for="msg">Message</label><textarea id="msg" name="message" rows="8" aria-describedby="msg-help">{{ draft }}</textarea>
+        {% if problems %}<div class="note" role="alert"><strong>Not saved. Fix this first:</strong><ul class="plain">{% for p in problems %}<li>{{ p }}</li>{% endfor %}</ul></div>{% endif %}
+        <p class="muted sm" id="msg-help">Up to {{ max_chars }} characters. A rule-based check looks for the STOP line, link, amount, threats, false urgency, shaming and promotion. It catches known patterns in English and is not a guarantee.</p>
         <div class="row"><button class="btn btn-primary" type="submit">Save draft</button><a class="btn btn-outline" href="{{ url_for('case_page', cid=c.id) }}">Cancel</a></div>
       </form>
       {% else %}

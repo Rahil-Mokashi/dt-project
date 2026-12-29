@@ -104,7 +104,8 @@ def _ask_claude(case, p):
         f"Access until: {dshort(case['access_until'])}\nPayTrack link: {link(case)}\n"
         f"Retry date: {dshort(p['retry_at']) if p['retry_at'] else 'none (do not mention a retry)'}\n"
         "Rules: polite and short, under 70 words, no threats, no guilt, no urgency pressure. "
-        "Mention the reason in plain language, the access-until date and the PayTrack link. "
+        "Mention the amount, the reason in plain language, the access-until date and the PayTrack link. "
+        "No offers or promotion, and never ask for card details, a PIN or an OTP. "
         f"End with exactly this line: {STOP_LINE}\nReturn only the message text.")
     client = anthropic.Anthropic(timeout=15)
     resp = client.messages.create(model=os.environ.get("ANTHROPIC_MODEL", "claude-sonnet-5-5"),
@@ -114,13 +115,14 @@ def _ask_claude(case, p):
 
 def generate_message(case):
     """Return (text, source) where source is 'claude' or 'template'. Never raises."""
+    from . import message_check  # imported here because the checker needs link() and STOP_LINE
     p = plan(case)
     if p["action"] != "message":
         return None, None
     if os.environ.get("ANTHROPIC_API_KEY"):
         try:
             text = _ask_claude(case, p)
-            if text.endswith(STOP_LINE) and link(case) in text:
+            if not message_check.check(case, text):
                 return text, "claude"
         except Exception:
             pass
